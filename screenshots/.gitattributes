@@ -1,0 +1,4 @@
+# 图片按二进制处理，避免 Git 进行换行转换或文本差异比较
+*.png binary
+*.jpg binary
+*.jpeg binary
