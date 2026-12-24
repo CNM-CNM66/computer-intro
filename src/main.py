@@ -7,11 +7,90 @@
 运行方式：python src/main.py
 """
 
+import base64
 import tkinter as tk
 from tkinter import ttk, messagebox
 
 # 支持的最大绝对值，防止超大数导致循环过长、界面卡死
 MAX_VALUE = 10 ** 18
+
+# ---------- 深色主题配色 ----------
+THEME_BG = "#1e1e2e"             # 主背景：深色
+THEME_FG = "#cdd6f4"             # 主文字：浅色
+THEME_MUTED = "#9399b2"          # 次要文字
+THEME_SURFACE = "#181825"        # 输入框、结果区底色
+THEME_BORDER = "#45475a"         # 默认边框、灰色按钮
+THEME_BORDER_HOVER = "#585b70"   # 灰色按钮悬停
+THEME_BORDER_PRESSED = "#313244" # 灰色按钮按下
+THEME_BLUE = "#3b82f6"           # 转换按钮：蓝色
+THEME_BLUE_HOVER = "#60a5fa"     # 转换按钮悬停
+THEME_BLUE_PRESSED = "#2563eb"   # 转换按钮按下
+THEME_FOCUS = "#89b4fa"          # 输入焦点边框
+
+UI_FONT = ("Microsoft YaHei", 10)
+
+# 内嵌的 64×64 程序图标（PNG），避免依赖外部图片或系统图标路径
+APP_ICON_BASE64 = (
+    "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"
+)
 
 
 def convert_number(num, base, show_steps=False):
@@ -60,52 +139,266 @@ class ConverterApp:
     def __init__(self, root):
         self.root = root
         root.title("进位制转换演示器")
-        root.geometry("560x480")
+        root.geometry("620x560")
         root.resizable(False, False)
 
         self._build_style()
+        self._build_window_icon()
         self._build_widgets()
 
     def _build_style(self):
-        """统一字体，避免不同系统回退成难看的默认字体。"""
-        style = ttk.Style()
+        """设置深色主题、按钮配色与悬停反馈，以及输入区、结果区的样式。"""
+        # 顶层 tk.Tk 本身不受 ttk 样式控制，需要单独铺上深色底。
+        self.root.configure(bg=THEME_BG)
+
+        style = ttk.Style(self.root)
         try:
-            style.configure(".", font=("Microsoft YaHei", 10))
-            style.configure("TButton", font=("Microsoft YaHei", 10))
+            # clam 主题允许自定义按钮背景、边框和不同状态下的颜色。
+            if "clam" in style.theme_names():
+                style.theme_use("clam")
+            style.configure(".", font=UI_FONT)
         except tk.TclError:
             style.configure(".", font=("Arial", 10))
 
+        # ---- 全局底色与文字 ----
+        style.configure(
+            ".",
+            background=THEME_BG,
+            foreground=THEME_FG,
+            fieldbackground=THEME_SURFACE,
+            bordercolor=THEME_BORDER,
+            lightcolor=THEME_BG,
+            darkcolor=THEME_BG,
+            troughcolor=THEME_BG,
+        )
+        style.configure("TFrame", background=THEME_BG)
+        style.configure(
+            "Title.TLabel",
+            background=THEME_BG,
+            foreground=THEME_FG,
+            font=("Microsoft YaHei", 17, "bold"),
+        )
+        style.configure(
+            "Subtitle.TLabel",
+            background=THEME_BG,
+            foreground=THEME_MUTED,
+            font=("Microsoft YaHei", 9),
+        )
+        style.configure(
+            "Field.TLabel",
+            background=THEME_BG,
+            foreground=THEME_FG,
+            font=("Microsoft YaHei", 10),
+        )
+
+        # ---- 按钮：默认/悬停/按下三种状态 ----
+        button_base = {
+            "font": ("Microsoft YaHei", 10, "bold"),
+            "padding": (22, 8),
+            "relief": "flat",
+            "borderwidth": 1,
+            "focuscolor": THEME_FOCUS,
+        }
+        style.configure(
+            "Primary.TButton",
+            background=THEME_BLUE,
+            foreground="#ffffff",
+            bordercolor=THEME_BLUE,
+            lightcolor=THEME_BLUE,
+            darkcolor=THEME_BLUE,
+            **button_base,
+        )
+        style.map(
+            "Primary.TButton",
+            background=[
+                ("pressed", THEME_BLUE_PRESSED),
+                ("active", THEME_BLUE_HOVER),
+            ],
+            foreground=[("pressed", "#ffffff"), ("active", "#ffffff")],
+            bordercolor=[
+                ("pressed", THEME_BLUE_PRESSED),
+                ("active", THEME_BLUE_HOVER),
+            ],
+            lightcolor=[
+                ("pressed", THEME_BLUE_PRESSED),
+                ("active", THEME_BLUE_HOVER),
+            ],
+            darkcolor=[
+                ("pressed", THEME_BLUE_PRESSED),
+                ("active", THEME_BLUE_HOVER),
+            ],
+        )
+        style.configure(
+            "Secondary.TButton",
+            background=THEME_BORDER,
+            foreground=THEME_FG,
+            bordercolor=THEME_BORDER,
+            lightcolor=THEME_BORDER,
+            darkcolor=THEME_BORDER,
+            **button_base,
+        )
+        style.map(
+            "Secondary.TButton",
+            background=[
+                ("pressed", THEME_BORDER_PRESSED),
+                ("active", THEME_BORDER_HOVER),
+            ],
+            foreground=[("pressed", THEME_FG), ("active", "#ffffff")],
+            bordercolor=[
+                ("pressed", THEME_BORDER_PRESSED),
+                ("active", THEME_BORDER_HOVER),
+            ],
+            lightcolor=[
+                ("pressed", THEME_BORDER_PRESSED),
+                ("active", THEME_BORDER_HOVER),
+            ],
+            darkcolor=[
+                ("pressed", THEME_BORDER_PRESSED),
+                ("active", THEME_BORDER_HOVER),
+            ],
+        )
+
+        # ---- 输入框：深底浅字、内边距、焦点边框 ----
+        style.configure(
+            "Dark.TEntry",
+            fieldbackground=THEME_SURFACE,
+            foreground=THEME_FG,
+            insertcolor=THEME_FG,
+            bordercolor=THEME_BORDER,
+            lightcolor=THEME_BORDER,
+            darkcolor=THEME_BORDER,
+            padding=(12, 8),
+            relief="flat",
+            insertwidth=2,
+            selectbackground=THEME_BLUE,
+            selectforeground="#ffffff",
+        )
+        style.map(
+            "Dark.TEntry",
+            bordercolor=[("focus", THEME_FOCUS)],
+            lightcolor=[("focus", THEME_FOCUS)],
+            darkcolor=[("focus", THEME_FOCUS)],
+            fieldbackground=[("disabled", THEME_BG)],
+            foreground=[("disabled", THEME_MUTED)],
+        )
+
+        # ---- 复选框与滚动条 ----
+        style.configure(
+            "Dark.TCheckbutton",
+            background=THEME_BG,
+            foreground=THEME_FG,
+            focuscolor=THEME_BG,
+            font=UI_FONT,
+            padding=(2, 2),
+            indicatorbackground=THEME_SURFACE,
+            indicatorforeground=THEME_FG,
+            upperbordercolor=THEME_BORDER,
+            lowerbordercolor=THEME_BORDER,
+        )
+        style.map(
+            "Dark.TCheckbutton",
+            background=[("active", THEME_BG)],
+            foreground=[("active", THEME_FG), ("selected", THEME_FG)],
+            indicatorbackground=[("selected", THEME_BLUE), ("active", THEME_BORDER_HOVER)],
+            indicatorforeground=[("selected", "#ffffff")],
+            upperbordercolor=[("selected", THEME_BLUE), ("active", THEME_BLUE_HOVER)],
+            lowerbordercolor=[("selected", THEME_BLUE), ("active", THEME_BLUE_HOVER)],
+        )
+        style.configure(
+            "Dark.Vertical.TScrollbar",
+            background=THEME_BORDER,
+            troughcolor=THEME_BG,
+            bordercolor=THEME_BG,
+            arrowcolor=THEME_FG,
+            lightcolor=THEME_BORDER,
+            darkcolor=THEME_BORDER,
+            gripcount=0,
+            arrowsize=14,
+        )
+        style.map(
+            "Dark.Vertical.TScrollbar",
+            background=[("pressed", THEME_BLUE), ("active", THEME_BORDER_HOVER)],
+        )
+
+    def _build_window_icon(self):
+        """给窗口设置一个自绘的渐变色“10”图标。"""
+        try:
+            self._icon = tk.PhotoImage(data=base64.b64decode(APP_ICON_BASE64), format="png")
+            self.root.iconphoto(True, self._icon)
+        except tk.TclError:
+            # 个别精简版 Tk 不支持 PNG 图标时不影响程序主要功能。
+            self._icon = None
+
     def _build_widgets(self):
+        # ---------- 标题区 ----------
+        header = ttk.Frame(self.root, padding=(24, 18, 24, 2))
+        header.pack(fill="x")
+        ttk.Label(header, text="进位制转换演示器", style="Title.TLabel").pack(anchor="w")
+        ttk.Label(
+            header,
+            text="十进制  →  二进制 / 十六进制  ·  逐步取余演示",
+            style="Subtitle.TLabel",
+        ).pack(anchor="w", pady=(2, 0))
+
         # ---------- 顶部：输入区 ----------
-        top = ttk.Frame(self.root, padding=(16, 16, 16, 8))
+        top = ttk.Frame(self.root, padding=(24, 12, 24, 6))
         top.pack(fill="x")
 
-        ttk.Label(top, text="输入十进制整数：").pack(side="left")
-        self.entry = ttk.Entry(top, width=24)
-        self.entry.pack(side="left", padx=(8, 0))
+        ttk.Label(top, text="输入十进制整数", style="Field.TLabel").pack(side="left")
+        self.entry = ttk.Entry(top, width=22, style="Dark.TEntry")
+        self.entry.pack(side="left", padx=(12, 0))
         self.entry.bind("<Return>", lambda event: self.on_convert())
         self.entry.focus_set()
 
         # ---------- 中部：按钮区 ----------
-        mid = ttk.Frame(self.root, padding=(16, 4, 16, 8))
+        mid = ttk.Frame(self.root, padding=(24, 4, 24, 10))
         mid.pack(fill="x")
 
-        ttk.Button(mid, text="转换", command=self.on_convert).pack(side="left")
-        ttk.Button(mid, text="清空", command=self.on_clear).pack(side="left", padx=(10, 0))
+        ttk.Button(mid, text="转换", command=self.on_convert, style="Primary.TButton").pack(side="left")
+        ttk.Button(mid, text="清空", command=self.on_clear, style="Secondary.TButton").pack(
+            side="left", padx=(10, 0)
+        )
 
         self.show_steps = tk.BooleanVar(value=True)
-        ttk.Checkbutton(mid, text="显示计算过程", variable=self.show_steps).pack(
-            side="left", padx=(16, 0)
+        ttk.Checkbutton(
+            mid, text="显示计算过程", variable=self.show_steps, style="Dark.TCheckbutton"
+        ).pack(
+            side="left", padx=(18, 0)
         )
 
         # ---------- 底部：结果区 ----------
-        bottom = ttk.Frame(self.root, padding=(16, 0, 16, 16))
+        bottom = ttk.Frame(self.root, padding=(24, 0, 24, 22))
         bottom.pack(fill="both", expand=True)
 
-        self.text = tk.Text(bottom, wrap="word", height=16)
+        # tk.Text 不是 ttk 控件，需要直接设置配色、边框和内边距。
+        self.text = tk.Text(
+            bottom,
+            wrap="word",
+            height=16,
+            bg=THEME_SURFACE,
+            fg=THEME_FG,
+            insertbackground=THEME_FG,
+            selectbackground=THEME_BLUE,
+            selectforeground="#ffffff",
+            relief="flat",
+            borderwidth=0,
+            highlightthickness=1,
+            highlightbackground=THEME_BORDER,
+            highlightcolor=THEME_FOCUS,
+            padx=14,
+            pady=12,
+            font=UI_FONT,
+            spacing1=2,
+            spacing3=2,
+        )
         self.text.pack(side="left", fill="both", expand=True)
 
-        scrollbar = ttk.Scrollbar(bottom, orient="vertical", command=self.text.yview)
+        scrollbar = ttk.Scrollbar(
+            bottom,
+            orient="vertical",
+            command=self.text.yview,
+            style="Dark.Vertical.TScrollbar",
+        )
         scrollbar.pack(side="right", fill="y")
         self.text.configure(yscrollcommand=scrollbar.set, state="disabled")
 
