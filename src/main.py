@@ -8,6 +8,7 @@
 """
 
 import base64
+import re
 import tkinter as tk
 from tkinter import ttk, messagebox
 
@@ -28,6 +29,15 @@ THEME_BLUE_PRESSED = "#2563eb"   # 转换按钮按下
 THEME_FOCUS = "#89b4fa"          # 输入焦点边框
 
 UI_FONT = ("Microsoft YaHei", 10)
+
+# ---------- 短除取余树状图配色 ----------
+TREE_BLUE = "#3b82f6"            # 被除数圆圈描边
+TREE_BLUE_FILL = "#1d4ed8"       # 被除数圆圈填充
+TREE_ORANGE = "#f59e0b"          # 余数圆圈描边
+TREE_ORANGE_FILL = "#b45309"     # 余数圆圈填充
+TREE_GREEN = "#4ade80"           # 最终结果的绿色大字
+TREE_RESULT_BG = "#18332a"       # 绿色结果条底色
+TREE_ARROW = "#9399b2"           # 带箭头连线
 
 # 内嵌的 64×64 程序图标（PNG），避免依赖外部图片或系统图标路径
 APP_ICON_BASE64 = (
@@ -93,6 +103,40 @@ APP_ICON_BASE64 = (
 )
 
 
+def parse_division_steps(steps):
+    """
+    从 convert_number(..., show_steps=True) 生成的文字过程行中解析树状图所需数据。
+
+    :param steps: 过程行列表，例如 ["13 ÷ 2 = 6 余 1", ..., "余数逆序排列 → 1101"]
+    :return: (divisions, result)；divisions 为每步的被除数/除数/商/余数字典列表，
+             result 为最终转换结果字符串（含负数的负号）
+    """
+    step_re = re.compile(r"^(\d+)\s*÷\s*(\d+)\s*=\s*(\d+)\s*余\s*(\d+)$")
+    result_re = re.compile(r"余数逆序排列\s*→\s*(.+)$")
+    negative_re = re.compile(r"原数为负数，结果前补负号\s*→\s*(.+)$")
+
+    divisions = []
+    result = ""
+    for line in steps:
+        text = str(line).strip()
+        match = step_re.match(text)
+        if match:
+            divisions.append({
+                "dividend": int(match.group(1)),
+                "divisor": int(match.group(2)),
+                "quotient": int(match.group(3)),
+                "remainder": int(match.group(4)),
+            })
+            continue
+        match = result_re.search(text)
+        if match:
+            result = match.group(1).strip()
+        match = negative_re.search(text)
+        if match:
+            result = match.group(1).strip()
+    return divisions, result
+
+
 def convert_number(num, base, show_steps=False):
     """
     把十进制整数 num 转换为 base 进制字符串。
@@ -139,7 +183,7 @@ class ConverterApp:
     def __init__(self, root):
         self.root = root
         root.title("进位制转换演示器")
-        root.geometry("620x560")
+        root.geometry("700x960")
         root.resizable(False, False)
 
         self._build_style()
@@ -366,15 +410,38 @@ class ConverterApp:
             side="left", padx=(18, 0)
         )
 
-        # ---------- 底部：结果区 ----------
+        # ---------- 底部：树状图区 + 结果区 ----------
         bottom = ttk.Frame(self.root, padding=(24, 0, 24, 22))
         bottom.pack(fill="both", expand=True)
+
+        # 短除取余树状图：蓝色圆圈为被除数，橙色圆圈为余数，带箭头连线
+        self.tree_area = ttk.Frame(bottom)
+        self.tree_canvas = tk.Canvas(
+            self.tree_area,
+            width=620,
+            height=410,
+            bg=THEME_SURFACE,
+            highlightthickness=1,
+            highlightbackground=THEME_BORDER,
+            highlightcolor=THEME_FOCUS,
+            bd=0,
+        )
+        self.tree_canvas.pack(side="left", fill="x")
+        tree_scrollbar = ttk.Scrollbar(
+            self.tree_area,
+            orient="vertical",
+            command=self.tree_canvas.yview,
+            style="Dark.Vertical.TScrollbar",
+        )
+        tree_scrollbar.pack(side="right", fill="y")
+        self.tree_canvas.configure(yscrollcommand=tree_scrollbar.set)
+        self.tree_area.pack(side="top", fill="x", pady=(0, 10))
 
         # tk.Text 不是 ttk 控件，需要直接设置配色、边框和内边距。
         self.text = tk.Text(
             bottom,
             wrap="word",
-            height=16,
+            height=15,
             bg=THEME_SURFACE,
             fg=THEME_FG,
             insertbackground=THEME_FG,
@@ -439,10 +506,174 @@ class ConverterApp:
 
         self._set_text("\n".join(lines))
 
+        # 勾选「显示计算过程」时，把纯文字步骤绘制成短除取余树状图
+        if self.show_steps.get():
+            self.tree_area.pack(side="top", fill="x", pady=(0, 10), before=self.text)
+            self.draw_division_tree(bin_steps)
+        else:
+            self.tree_area.pack_forget()
+            self.tree_canvas.delete("all")
+
     def on_clear(self):
         self.entry.delete(0, "end")
         self._set_text("")
+        self.tree_canvas.delete("all")
+        self.tree_area.pack_forget()
         self.entry.focus_set()
+
+    # ---------- 可视化 ----------
+    def draw_division_tree(self, steps):
+        """
+        在 Canvas 上绘制「短除取余」树状图。
+
+        每个被除数用蓝色圆圈表示，每个余数用橙色圆圈表示，
+        圆圈之间用带箭头的线连接（向右取余、向下继续整除）；
+        底部用绿色大字显示「余数倒序排列」后的最终结果。
+
+        :param steps: convert_number(..., show_steps=True) 返回的过程行列表
+        """
+        canvas = self.tree_canvas
+        canvas.delete("all")
+        divisions, result = parse_division_steps(steps)
+        if not divisions:
+            return
+
+        base = divisions[0]["divisor"]
+        digits = "0123456789ABCDEF"
+        base_name = "二进制" if base == 2 else "%d 进制" % base
+        if not result:
+            result = "".join(digits[step["remainder"]] for step in reversed(divisions))
+        canvas_width = 620
+
+        # 布局参数
+        x_dividend = 135       # 被除数（蓝色圆圈）中心 x
+        x_remainder = 355      # 余数（橙色圆圈）中心 x
+        x_reverse = 470        # 倒序读取的竖直虚线 x
+        r_blue = 19
+        r_orange = 18
+        y0 = 84                # 第一行中心 y
+        row_gap = 58
+
+        # 标题与图例
+        canvas.create_text(
+            20, 18, anchor="nw",
+            text="短除取余树状图（%s ÷ %d）" % (base_name, base),
+            fill=THEME_FG, font=("Microsoft YaHei", 12, "bold"),
+        )
+        canvas.create_oval(424, 16, 438, 30, fill=TREE_BLUE_FILL, outline=TREE_BLUE, width=2)
+        canvas.create_text(444, 23, anchor="w", text="被除数", fill=THEME_MUTED,
+                           font=("Microsoft YaHei", 9))
+        canvas.create_oval(514, 16, 528, 30, fill=TREE_ORANGE_FILL, outline=TREE_ORANGE, width=2)
+        canvas.create_text(534, 23, anchor="w", text="余数", fill=THEME_MUTED,
+                           font=("Microsoft YaHei", 9))
+        canvas.create_line(20, 38, canvas_width - 20, 38, fill=THEME_BORDER, width=1)
+        canvas.create_text(x_dividend, 54, anchor="center", text="被除数",
+                           fill=THEME_MUTED, font=("Microsoft YaHei", 9))
+        canvas.create_text(x_remainder, 54, anchor="center", text="余数",
+                           fill=THEME_MUTED, font=("Microsoft YaHei", 9))
+
+        n = len(divisions)
+        blue_rows = [(step["dividend"], y0 + i * row_gap) for i, step in enumerate(divisions)]
+        orange_rows = [(step["remainder"], y0 + i * row_gap) for i, step in enumerate(divisions)]
+        # 最后一步的商作为终止节点（通常为 0），若与最后一个被除数相同则不重复绘制
+        last_q = divisions[-1]["quotient"]
+        if last_q != divisions[-1]["dividend"]:
+            blue_rows.append((last_q, y0 + n * row_gap))
+
+        arrow_style = {"arrow": tk.LAST, "arrowshape": (10, 12, 5),
+                       "fill": TREE_ARROW, "width": 2}
+
+        # 先画带箭头的连线，避免箭头压在圆圈上
+        for i, step in enumerate(divisions):
+            y = y0 + i * row_gap
+            # 被除数 → 余数（水平箭头）
+            canvas.create_line(
+                x_dividend + r_blue + 4, y, x_remainder - r_orange - 6, y,
+                **arrow_style,
+            )
+            canvas.create_text((x_dividend + x_remainder) // 2, y - 10,
+                               text="余", fill=THEME_MUTED,
+                               font=("Microsoft YaHei", 9))
+            # 被除数 → 下一行被除数（竖直箭头，商继续参与下一轮短除）
+            if i + 1 < len(blue_rows):
+                y_next = blue_rows[i + 1][1]
+                canvas.create_line(
+                    x_dividend, y + r_blue + 4, x_dividend, y_next - r_blue - 6,
+                    **arrow_style,
+                )
+                canvas.create_text(
+                    x_dividend + 14, (y + y_next) // 2, anchor="w",
+                    text="÷%d = %d" % (base, step["quotient"]),
+                    fill=THEME_MUTED, font=("Microsoft YaHei", 8),
+                )
+
+        # 右侧虚线与向上箭头，提示「余数从下往上倒序读取」
+        y_top = y0
+        y_bottom = y0 + (n - 1) * row_gap
+        for i in range(n):
+            y = y0 + i * row_gap
+            canvas.create_line(
+                x_remainder + r_orange + 6, y, x_reverse, y,
+                fill=TREE_GREEN, dash=(3, 4), width=1,
+            )
+        if n > 1:
+            canvas.create_line(
+                x_reverse, y_bottom, x_reverse, y_top,
+                arrow=tk.LAST, arrowshape=(10, 12, 5),
+                fill=TREE_GREEN, width=2,
+            )
+            for idx, ch in enumerate("倒序读取"):
+                canvas.create_text(
+                    x_reverse + 14, (y_top + y_bottom) // 2 - 24 + idx * 16,
+                    anchor="center", text=ch, fill=TREE_GREEN,
+                    font=("Microsoft YaHei", 10, "bold"),
+                )
+
+        # 画被除数（蓝色圆圈）与余数（橙色圆圈）
+        for value, y in blue_rows:
+            canvas.create_oval(
+                x_dividend - r_blue, y - r_blue, x_dividend + r_blue, y + r_blue,
+                fill=TREE_BLUE_FILL, outline=TREE_BLUE, width=2,
+            )
+            canvas.create_text(x_dividend, y, text=str(value), fill="#ffffff",
+                               font=("Microsoft YaHei", 12, "bold"))
+        if len(blue_rows) > n:
+            canvas.create_text(
+                x_dividend - r_blue - 8, blue_rows[-1][1], anchor="e",
+                text="商为 0，停止", fill=THEME_MUTED,
+                font=("Microsoft YaHei", 8),
+            )
+        for rem, y in orange_rows:
+            canvas.create_oval(
+                x_remainder - r_orange, y - r_orange,
+                x_remainder + r_orange, y + r_orange,
+                fill=TREE_ORANGE_FILL, outline=TREE_ORANGE, width=2,
+            )
+            canvas.create_text(x_remainder, y, text=digits[rem], fill="#ffffff",
+                               font=("Microsoft YaHei", 12, "bold"))
+            if rem >= 10:
+                canvas.create_text(
+                    x_remainder, y + r_orange + 11, anchor="n",
+                    text="(%d)" % rem, fill=THEME_MUTED,
+                    font=("Microsoft YaHei", 8),
+                )
+
+        # 底部绿色大字显示最终结果
+        y_result = blue_rows[-1][1] + 48
+        canvas.create_rectangle(
+            30, y_result - 24, canvas_width - 30, y_result + 24,
+            fill=TREE_RESULT_BG, outline=TREE_GREEN, width=1,
+        )
+        canvas.create_text(
+            canvas_width // 2, y_result, anchor="center",
+            text="余数倒序排列 → %s" % result,
+            fill=TREE_GREEN, font=("Microsoft YaHei", 18, "bold"),
+        )
+
+        total_height = y_result + 40
+        canvas.configure(height=min(total_height, 410),
+                         scrollregion=(0, 0, canvas_width, total_height))
+        canvas.yview_moveto(0.0)
 
     # ---------- 工具方法 ----------
     @staticmethod
